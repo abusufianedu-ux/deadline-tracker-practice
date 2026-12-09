@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadline Tracker</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1f2328; --muted: #6b7280;
+    --border: #e5e7eb; --accent: #2563eb; --red: #dc2626; --amber: #d97706; --green: #16a34a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #181b21; --text: #e6e8eb; --muted: #9aa0a6; --border: #2a2f37; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.4;
+  }
+  main { max-width: 640px; margin: 48px auto; padding: 0 16px; }
+  h1 { font-size: 1.6rem; margin: 0 0 20px; }
+  form {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+  }
+  input {
+    font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text);
+  }
+  input[type="text"] { flex: 1 1 220px; }
+  button {
+    font: inherit; cursor: pointer; border: 0; border-radius: 6px; padding: 8px 14px;
+    background: var(--accent); color: #fff;
+  }
+  ul { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 8px; }
+  li {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--green);
+    border-radius: 8px; padding: 10px 12px;
+  }
+  li.soon { border-left-color: var(--amber); }
+  li.overdue { border-left-color: var(--red); }
+  li.done { opacity: .55; border-left-color: var(--border); }
+  li.done .name { text-decoration: line-through; }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .meta { font-size: .85rem; color: var(--muted); }
+  li.overdue .status { color: var(--red); font-weight: 600; }
+  li.soon .status { color: var(--amber); font-weight: 600; }
+  .del {
+    background: transparent; color: var(--muted); padding: 4px 8px; font-size: 1.1rem;
+  }
+  .del:hover { color: var(--red); }
+  input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+  .empty { color: var(--muted); text-align: center; margin-top: 32px; }
+  .tools { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .secondary {
+    background: transparent; color: var(--text); border: 1px solid var(--border); font-size: .9rem; padding: 6px 12px;
+  }
+  .secondary:hover { border-color: var(--accent); color: var(--accent); }
+  #msg { font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Deadline Tracker</h1>
+  <form id="form">
+    <input type="text" id="task" placeholder="Task" required>
+    <input type="date" id="date" required>
+    <button type="submit">Add</button>
+  </form>
+  <div class="tools">
+    <button type="button" class="secondary" id="export">Export</button>
+    <button type="button" class="secondary" id="import">Import</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <span id="msg" role="status"></span>
+  </div>
+  <ul id="list"></ul>
+  <p class="empty" id="empty">No deadlines yet. Add one above.</p>
+</main>
+
+<script>
+  const KEY = "deadline-tracker";
+  let tasks = JSON.parse(localStorage.getItem(KEY) || "[]");
+
+  const $ = id => document.getElementById(id);
+  const save = () => localStorage.setItem(KEY, JSON.stringify(tasks));
+
+  function daysUntil(dateStr) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return Math.round((new Date(y, m - 1, d) - today) / 86400000);
+  }
+
+  function statusText(days) {
+    if (days < 0) return `${-days} day${days === -1 ? "" : "s"} overdue`;
+    if (days === 0) return "Due today";
+    if (days === 1) return "Due tomorrow";
+    return `${days} days left`;
+  }
+
+  function render() {
+    const list = $("list");
+    list.innerHTML = "";
+    const sorted = [...tasks].sort((a, b) =>
+      (a.done - b.done) || a.date.localeCompare(b.date));
+
+    for (const t of sorted) {
+      const days = daysUntil(t.date);
+      const li = document.createElement("li");
+      if (t.done) li.className = "done";
+      else if (days < 0) li.className = "overdue";
+      else if (days <= 3) li.className = "soon";
+
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = t.done;
+      check.title = "Mark done";
+      check.onchange = () => { t.done = check.checked; save(); render(); };
+
+      const info = document.createElement("div");
+      info.className = "info";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = t.name;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const pretty = new Date(t.date + "T00:00").toLocaleDateString(undefined,
+        { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+      meta.innerHTML = `${pretty} · <span class="status"></span>`;
+      meta.querySelector(".status").textContent = t.done ? "Done" : statusText(days);
+      info.append(name, meta);
+
+      const del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "✕";
+      del.title = "Delete";
+      del.onclick = () => { tasks = tasks.filter(x => x !== t); save(); render(); };
+
+      li.append(check, info, del);
+      list.append(li);
+    }
+    $("empty").style.display = tasks.length ? "none" : "block";
+  }
+
+  $("form").addEventListener("submit", e => {
+    e.preventDefault();
+    const name = $("task").value.trim();
+    const date = $("date").value;
+    if (!name || !date) return;
+    tasks.push({ id: Date.now(), name, date, done: false });
+    save();
+    e.target.reset();
+    $("task").focus();
+    render();
+  });
+
+  function showMsg(text) {
+    $("msg").textContent = text;
+    clearTimeout(showMsg.t);
+    showMsg.t = setTimeout(() => $("msg").textContent = "", 4000);
+  }
+
+  $("export").addEventListener("click", () => {
+    if (!tasks.length) return showMsg("Nothing to export yet.");
+    const blob = new Blob([JSON.stringify(tasks, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `deadlines-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showMsg(`Exported ${tasks.length} task${tasks.length === 1 ? "" : "s"}.`);
+  });
+
+  $("import").addEventListener("click", () => $("file").click());
+
+  $("file").addEventListener("change", async e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!Array.isArray(data)) throw new Error();
+      const valid = data.filter(t =>
+        t && typeof t.name === "string" && t.name.trim() &&
+        typeof t.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.date));
+      const ids = new Set(tasks.map(t => t.id));
+      let added = 0;
+      for (const t of valid) {
+        const id = t.id ?? Date.now() + Math.random();
+        if (ids.has(id)) continue;
+        ids.add(id);
+        tasks.push({ id, name: t.name.trim(), date: t.date, done: !!t.done });
+        added++;
+      }
+      save();
+      render();
+      const skipped = data.length - added;
+      showMsg(`Imported ${added} task${added === 1 ? "" : "s"}` +
+        (skipped ? `, skipped ${skipped} (duplicate or invalid).` : "."));
+    } catch {
+      showMsg("That file isn't a valid deadline export.");
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>
